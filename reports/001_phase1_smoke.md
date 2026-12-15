@@ -1,6 +1,6 @@
 # Report 001 — Phase 1 setup and first smoke test (2026-12-15)
 
-All numbers below were measured in this repo (commit c0efd4d, run `SMOKE-001`), except those tagged [claim].
+All numbers below were measured in this repo (commit 426202e, run `SMOKE-001`), except those tagged [claim].
 
 ## 1. Environment (inspected)
 
@@ -28,7 +28,8 @@ no `torch.compile`; FLOP counting covers the cuDNN/aten ops only (all ops here).
 
 Issues found in the reference and how we handle them (details: RESEARCH.md §4):
 test set used as validation → we use a 45k/5k train/val split and touch test once;
-scheduler off-by-one (epoch 0 runs at peak lr) → fixed; loss under bf16 → fp32.
+scheduler off-by-one (epoch 0 runs at peak lr) → fixed; loss under bf16 → fp32;
+evaluation with BN running stats recalibrated on clean train images.
 
 ## 3. What we built
 
@@ -48,40 +49,45 @@ Gradients flow from the scalar through both branches into the shared weights; no
 
 | | random init | epoch 5 |
 |---|---|---|
-| kNN val / test (%) | 32.5 / 34.5 | 35.1 / 37.8 |
-| linear probe val / test (%) | 34.9 / 36.8 | 43.0 / 43.8 |
-| train SSL loss | – | 1.553 (inv 0.125, var 1.328, cov 0.001) |
-| val SSL loss | 1.794 | 1.572 |
-| RankMe h / z | 398.6 / 1231 | 56.3 / 103 |
-| mean pairwise cosine h / z | 0.92 / 0.33 | 0.71 / 0.61 |
+| kNN val / test (%) | 32.5 / 34.0 | 35.8 / 36.3 |
+| linear probe val / test (%) | 35.0 / 36.7 | 40.4 / 41.6 |
+| train SSL loss | – | 1.570 (inv 0.119, var 1.354, cov 0.001) |
+| val SSL loss | 1.803 | 1.581 |
+| RankMe h / z | 398.6 / 1231 | 34.8 / 84.5 |
+| mean pairwise cosine h / z | 0.92 / 0.33 | 0.74 / 0.57 |
 
 | Compute | |
 |---|---|
 | params | 11.17 M encoder + 9.45 M projector |
-| peak GPU memory | 5.36 GB |
-| throughput | 1.59–1.75 k img/s (2 views each), 25.6–28.2 s/epoch |
-| FLOPs | 2.20 TFLOP/step → 1.93 PFLOP for 5 epochs (~14 TFLOP/s achieved) |
-| wall time | 211 s training + ~9 s per diagnostic pass |
+| peak GPU memory (allocated) | 1.95 GB |
+| throughput | 1.72–1.80 k img/s (2 views each), 24.9–26.0 s/epoch (epoch 1: 57 s incl. Windows worker spawn) |
+| FLOPs | 2.20 TFLOP/step → 1.93 PFLOP for 5 epochs (~15 TFLOP/s achieved) |
+| wall time | 203 s for 5 epochs incl. ~9 s per diagnostic pass |
+
+SIGReg path (`SANITY_sigreg_1ep`, 1 epoch at lr 3e-5, projector output 128): runs end to end;
+no quality conclusion possible.
 
 ## 5. Interpretation
 
-1. **The pipeline works** and SSL features beat the random-init control after 5 epochs (+8 pt linear val).
+1. **The pipeline works** and SSL features beat the random-init control after 5 epochs (+5 pt linear val, +3 pt kNN val).
 2. **Training loss is a poor progress signal here**: it is dominated by the variance hinge
-   (1.33 of 1.55), i.e. z std ≈ 0.38 ≪ 1. The invariance term is small because embeddings are still
+   (1.35 of 1.57), i.e. z std ≈ 0.33 ≪ 1. The invariance term is small because embeddings are still
    compressed — which is exactly how a near-collapsed solution looks.
 3. **Transient dimensional collapse at the lr jump.** When lr goes from 3e-5 to 0.3, RankMe(h) drops
-   398 → 33 and the singular spectrum concentrates (top-10 SVs: 29 % → 71 % of mass), while only
-   4/512 dims die. The model recovers slowly (56 at epoch 5). Whether the 10-epoch warmup of the real
-   config avoids this is an open question that EXP-001 answers for free.
-4. **Our own mistake, caught**: the first random-init control used default BN running stats
-   (mean 0, var 1) and showed SSL *worse* than random (40 % vs 43 %). Recalibrating BN on train
-   images reversed the conclusion. Lesson: every control needs the same care as the method.
+   412 → 21 and the singular spectrum concentrates (top-10 SVs: 29 % → 71 % of mass, measured on an
+   earlier identical run), while only 4/512 dims die. Recovery is slow (35 at epoch 5). Whether the
+   10-epoch warmup of the real config avoids this is an open question that EXP-001 answers for free.
+4. **Our own mistakes, caught.** (a) The first random-init control used default BN running stats
+   (mean 0, var 1) and showed SSL *worse* than random (40 % vs 43 %); recalibrating BN on train images
+   reversed the conclusion. Every measurement now recalibrates BN the same way. (b) The first runs
+   reported 5.36 GB peak memory, inflated by the fp32 FLOP-counting pass; real training peak is 1.95 GB.
+   Lesson: controls and instrumentation need the same care as the method.
 
 ## 6. Limitations
 
 - One seed, 5 epochs, shortened warmup: no claim about VICReg quality.
-- Non-determinism: three identical runs gave 40.6 / 40.1 / 43.8 % linear test (cuDNN autotuning,
-  amplified by the lr jump). Comparisons need ≥ 3 seeds and mean ± std.
+- Non-determinism: four runs with identical training code, config and seed gave 40.6 / 40.1 / 43.8 / 41.6 %
+  linear test (cuDNN autotuning, amplified by the lr jump). Comparisons need ≥ 3 seeds and mean ± std.
 - Our linear probe uses no augmentation and a different split than eb_jepa's online probe:
   expect lower numbers than the reported ~90 % even at 300 epochs.
 
@@ -91,7 +97,7 @@ Full reproduction of the eb_jepa VICReg config, 300 epochs, seeds {1, 2, 3}.
 
 | | per seed | 3 seeds |
 |---|---|---|
-| wall time (4060 Ti) | ≈ 2.3 h (300 × 26.8 s + 30 diagnostics × 9 s) | ≈ 7 h, sequential |
+| wall time (4060 Ti) | ≈ 2.2 h (300 × 25.6 s + 30 diagnostics × 9 s) | ≈ 6.7 h, sequential |
 | compute | ≈ 116 PFLOP | ≈ 347 PFLOP |
 | energy (≈ 160 W board power) | ≈ 0.4 kWh | ≈ 1.1 kWh |
 | disk | ~165 MB checkpoint (weights + LARS momentum) | ~0.5 GB |

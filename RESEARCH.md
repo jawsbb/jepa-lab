@@ -88,6 +88,7 @@ discarding the projector.
 | scheduler applied at epoch end → epoch 0 runs at peak lr 0.3, no warmup | applied at epoch start | follows the documented intent (warmup) |
 | loss computed under bf16 autocast | loss in fp32 | covariance/characteristic-function terms are precision-sensitive |
 | GradScaler with bf16 | none | unneeded with bf16 |
+| eval with training BN running stats | BN stats recalibrated on clean train images before every measurement | at init running stats are defaults (0/1); applying it everywhere keeps init and final comparable |
 
 Consequence: our linear-probe numbers are **not directly comparable** to eb_jepa's reported numbers
 (no augmentation in our probe, different eval split). A 300-epoch run is needed before comparing at all.
