@@ -1,0 +1,61 @@
+{
+  "exp_id": "SANITY_sigreg_1ep",
+  "seed": 42,
+  "git": {
+    "commit": "426202ee725ae2a4760fd6a132ed32ef0806c26a",
+    "dirty": false
+  },
+  "env": {
+    "python": "3.12.11",
+    "torch": "2.11.0+cu128",
+    "cuda": "12.8",
+    "gpu": "NVIDIA GeForce RTX 4060 Ti",
+    "os": "Windows-10-10.0.19045-SP0"
+  },
+  "params": {
+    "encoder": 11168832,
+    "projector": 5517440
+  },
+  "compute": {
+    "train_time_s": 54.43155829999887,
+    "peak_gpu_mem_gb": 1.819468288,
+    "mean_throughput_img_s": 823.0519463191803,
+    "flops_per_step": 2176270729216,
+    "total_train_pflops": 0.3808473776128,
+    "gpu_hours": 0.015119877305555241
+  },
+  "final_diagnostics": {
+    "val_loss": 2.5817689895629883,
+    "val_inv": 0.43515345454216003,
+    "val_sigreg": 0.21466155350208282,
+    "h_std_mean": 0.28133073449134827,
+    "h_std_min": 0.1612372249364853,
+    "h_corr_offdiag_abs": 0.3136148154735565,
+    "h_eff_rank": 402.6082458496094,
+    "h_cos_mean": 0.9194356799125671,
+    "z_std_mean": 0.4561331272125244,
+    "z_std_min": 0.29187479615211487,
+    "z_corr_offdiag_abs": 0.3290596902370453,
+    "z_eff_rank": 103.001220703125,
+    "z_cos_mean": 0.01267168391495943,
+    "knn_val": 34.18
+  },
+  "init_eval": {
+    "knn_val": 32.48,
+    "knn_test": 33.98,
+    "linear": {
+      "val_acc": 34.939998388290405,
+      "test_acc": 36.6599977016449,
+      "weight_decay": 0.0001
+    }
+  },
+  "final_eval": {
+    "knn_val": 34.18,
+    "knn_test": 34.33,
+    "linear": {
+      "val_acc": 35.519999265670776,
+      "test_acc": 37.16000020503998,
+      "weight_decay": 0.0
+    }
+  }
+}
