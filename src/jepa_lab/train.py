@@ -22,7 +22,7 @@ from torch.utils.flop_counter import FlopCounterMode
 
 from jepa_lab.data import eval_arrays, ssl_datasets
 from jepa_lab.losses import build_loss
-from jepa_lab.metrics import encode, knn_accuracy, linear_probe, representation_stats
+from jepa_lab.metrics import encode, knn_accuracy, linear_probe, recalibrate_bn, representation_stats
 from jepa_lab.models import JEA
 from jepa_lab.plots import plot_run
 
@@ -72,7 +72,7 @@ def lr_at(epoch, cfg):
 
 def git_state():
     run = lambda *a: subprocess.run(["git", *a], cwd=ROOT, capture_output=True, text=True).stdout.strip()
-    return {"commit": run("rev-parse", "HEAD"), "dirty": bool(run("status", "--porcelain"))}
+    return {"commit": run("rev-parse", "HEAD"), "dirty": bool(run("status", "--porcelain", "--", ".", ":!results"))}
 
 
 def seed_everything(seed):
@@ -171,6 +171,7 @@ def main(argv):
         log.flush()
         print({k: round(v, 4) if isinstance(v, float) else v for k, v in row.items()}, flush=True)
 
+    recalibrate_bn(model, arrays["train"][0])  # init running stats are defaults; see metrics.recalibrate_bn
     diag, spectra0 = diagnostics(model, loss_fn, val_ds, arrays, cfg)
     write({"epoch": 0, **diag})  # epoch 0 = random init, before any update
     spectra = {"init": spectra0}
