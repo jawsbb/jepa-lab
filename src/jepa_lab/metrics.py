@@ -26,11 +26,12 @@ def encode(model, x, batch_size=1000, device="cuda"):
 def recalibrate_bn(model, x, batch_size=1000, device="cuda"):
     """Set every BatchNorm's running stats to the exact average of batch stats over x.
 
-    Needed at random init, where running stats are still the defaults (mean 0, var 1), so eval-mode
-    outputs would not reflect the network as it behaves in train mode. Does not change any weight,
-    and running stats are unused by train-mode forwards, so the training trajectory is unaffected.
+    Applied before every measurement (init, periodic, final) so all are measured the same way.
+    Essential at init, where running stats are still the defaults (mean 0, var 1). Does not change
+    any weight, and train-mode forwards ignore running stats, so the training trajectory is unaffected.
     """
     bns = [m for m in model.modules() if isinstance(m, torch.nn.modules.batchnorm._BatchNorm)]
+    momenta, was_training = [m.momentum for m in bns], model.training
     for m in bns:
         m.reset_running_stats()
         m.momentum = None  # cumulative average
@@ -38,8 +39,9 @@ def recalibrate_bn(model, x, batch_size=1000, device="cuda"):
     for xb in x.split(batch_size):
         with torch.autocast("cuda", dtype=torch.bfloat16):
             model(xb.to(device, non_blocking=True))
-    for m in bns:
-        m.momentum = 0.1
+    for m, mom in zip(bns, momenta):
+        m.momentum = mom
+    model.train(was_training)
 
 
 @torch.no_grad()

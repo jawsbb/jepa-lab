@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 import torch
 
-from jepa_lab.losses import SIGReg, vicreg
+from jepa_lab.losses import sigreg, vicreg
 from jepa_lab.metrics import representation_stats
 
 REF = Path(os.environ.get("EB_JEPA_PATH", Path.home() / "jepa-refs/eb_jepa")) / "eb_jepa/losses.py"
@@ -21,8 +21,9 @@ def test_losses_match_eb_jepa():
     z1, z2 = torch.randn(64, 32), torch.randn(64, 32) * 0.5
     a, b = vicreg(z1, z2, 1.0, 80.0), ref.VICRegLoss(1.0, 80.0)(z1, z2)
     torch.testing.assert_close(a["loss"], b["loss"])
-    a, b = SIGReg(10.0)(z1, z2), ref.BCS(lmbd=10.0)(z1, z2)
-    torch.testing.assert_close(a["loss"], b["loss"])
+    bcs = ref.BCS(lmbd=10.0)
+    for step in range(3):  # eb_jepa's internal step counter == our explicit seed
+        torch.testing.assert_close(sigreg(z1, z2, seed=step)["loss"], bcs(z1, z2)["loss"])
 
 
 def test_collapse_diagnostics():

@@ -58,6 +58,15 @@ def ssl_datasets(val_size=5_000, split_seed=0):
     return TwoViews(Subset(full, tr), t), TwoViews(Subset(full, va), t)
 
 
+def fixed_views(ds, seed=0):
+    """Materialize one augmented view pair per image, with a fixed seed and isolated RNG, so the
+    val SSL loss is measured on identical inputs at every evaluation. -> (v1, v2) [N,3,32,32] CPU."""
+    with torch.random.fork_rng():
+        torch.manual_seed(seed)
+        pairs = [ds[i] for i in range(len(ds))]
+    return tuple(torch.stack(v) for v in zip(*pairs))
+
+
 def eval_arrays(val_size=5_000, split_seed=0):
     """Un-augmented, normalized images + labels for train/val/test: {split: (x [N,3,32,32], y [N])}.
 

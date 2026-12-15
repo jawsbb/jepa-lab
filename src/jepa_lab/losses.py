@@ -1,6 +1,7 @@
 """SSL objectives, numerically identical to eb_jepa/losses.py (see tests/test_losses.py).
 
-All take two embedding batches z1, z2: [B, D] and return a dict with a scalar "loss".
+All take two embedding batches z1, z2: [B, D] (+ a `seed`, used only by SIGReg) and return a dict
+with a scalar "loss".
 """
 
 import torch
@@ -38,29 +39,24 @@ def epps_pulley(x, t_min=-3.0, t_max=3.0, n_points=10):
     return torch.trapz(phi * (ecf - phi).abs() ** 2, t, dim=1)
 
 
-class SIGReg:
+def sigreg(z1, z2, seed, lmbd=10.0, num_slices=256):
     """eb_jepa `BCS`: invariance + lmbd * Epps-Pulley on random 1-D projections (slices).
 
-    Stateful: the slice directions are re-drawn each call from seed = step counter.
+    Slice directions are drawn from `seed`; training passes the global step, which reproduces
+    eb_jepa's internal step counter, while evaluation passes a fixed seed.
     """
-
-    def __init__(self, lmbd=10.0, num_slices=256):
-        self.lmbd, self.num_slices, self.step = lmbd, num_slices, 0
-
-    def __call__(self, z1, z2):
-        with torch.no_grad():
-            g = torch.Generator(device=z1.device).manual_seed(self.step)
-            A = torch.randn(z1.size(1), self.num_slices, device=z1.device, generator=g)
-            A /= A.norm(p=2, dim=0)
-        self.step += 1
-        sig = (epps_pulley(z1 @ A).mean() + epps_pulley(z2 @ A).mean()) / 2
-        inv = F.mse_loss(z1, z2)
-        return {"loss": inv + self.lmbd * sig, "inv": inv, "sigreg": sig}
+    with torch.no_grad():
+        g = torch.Generator(device=z1.device).manual_seed(seed)
+        A = torch.randn(z1.size(1), num_slices, device=z1.device, generator=g)
+        A /= A.norm(p=2, dim=0)
+    sig = (epps_pulley(z1 @ A).mean() + epps_pulley(z2 @ A).mean()) / 2
+    inv = F.mse_loss(z1, z2)
+    return {"loss": inv + lmbd * sig, "inv": inv, "sigreg": sig}
 
 
 def build_loss(cfg):
     if cfg.loss == "vicreg":
-        return lambda z1, z2: vicreg(z1, z2, cfg.std_coeff, cfg.cov_coeff)
+        return lambda z1, z2, seed: vicreg(z1, z2, cfg.std_coeff, cfg.cov_coeff)
     if cfg.loss == "sigreg":
-        return SIGReg(cfg.sigreg_lambda)
+        return lambda z1, z2, seed: sigreg(z1, z2, seed, cfg.sigreg_lambda)
     raise ValueError(f"unknown loss {cfg.loss!r}")
