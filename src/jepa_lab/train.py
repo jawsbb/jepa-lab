@@ -6,6 +6,7 @@ Outputs: results/<exp_id>/seed<seed>/{config.yaml, metrics.jsonl, summary.json, 
 
 import copy
 import json
+import math
 import platform
 import random
 import subprocess
@@ -66,7 +67,7 @@ def lr_at(epoch, cfg):
     if epoch < cfg.warmup_epochs:
         return cfg.warmup_start_lr + epoch * (cfg.lr - cfg.warmup_start_lr) / max(cfg.warmup_epochs - 1, 1)
     progress = (epoch - cfg.warmup_epochs) / (cfg.epochs - cfg.warmup_epochs)
-    return cfg.min_lr + 0.5 * (cfg.lr - cfg.min_lr) * (1 + np.cos(np.pi * progress))
+    return cfg.min_lr + 0.5 * (cfg.lr - cfg.min_lr) * (1 + math.cos(math.pi * progress))
 
 
 def git_state():
@@ -112,6 +113,19 @@ def diagnostics(model, loss_fn, val_ds, arrays, cfg):
         spectra[name] = s
     out["knn_val"] = knn_accuracy(h_tr, arrays["train"][1], h_va, arrays["val"][1])
     return out, spectra
+
+
+def frozen_eval(model, arrays, seed):
+    """kNN and linear probe on frozen encoder features h (the projector is discarded, as in eb_jepa)."""
+    feats, labels = {}, {}
+    for split, (x, y) in arrays.items():
+        feats[split], _ = encode(model, x)
+        labels[split] = y
+    return {
+        "knn_val": knn_accuracy(feats["train"], labels["train"], feats["val"], labels["val"]),
+        "knn_test": knn_accuracy(feats["train"], labels["train"], feats["test"], labels["test"]),
+        "linear": linear_probe(feats, labels, seed=seed),
+    }
 
 
 def count_flops_per_step(model, loss_fn, batch):
@@ -160,6 +174,7 @@ def main(argv):
     diag, spectra0 = diagnostics(model, loss_fn, val_ds, arrays, cfg)
     write({"epoch": 0, **diag})  # epoch 0 = random init, before any update
     spectra = {"init": spectra0}
+    init_eval = frozen_eval(model, arrays, cfg.seed)  # random-init control: SSL must beat this
 
     flops_per_step = None
     torch.cuda.reset_peak_memory_stats()
@@ -200,16 +215,7 @@ def main(argv):
     torch.save({"model": model.state_dict(), "optimizer": opt.state_dict(), "cfg": OmegaConf.to_container(cfg)},
                ckpt_dir / "last.pt")
 
-    # Final frozen evaluation on encoder features h (the projector is discarded, as in eb_jepa).
-    feats, labels = {}, {}
-    for split, (x, y) in arrays.items():
-        feats[split], _ = encode(model, x)
-        labels[split] = y
-    final = {
-        "knn_val": knn_accuracy(feats["train"], labels["train"], feats["val"], labels["val"]),
-        "knn_test": knn_accuracy(feats["train"], labels["train"], feats["test"], labels["test"]),
-        "linear": linear_probe(feats, labels, seed=cfg.seed),
-    }
+    final = frozen_eval(model, arrays, cfg.seed)
     torch.save(spectra, run_dir / "spectra.pt")
     steps_total = steps * cfg.epochs
     summary = {
@@ -222,6 +228,7 @@ def main(argv):
                     "flops_per_step": flops_per_step, "total_train_pflops": flops_per_step * steps_total / 1e15,
                     "gpu_hours": train_time / 3600},
         "final_diagnostics": diag,
+        "init_eval": init_eval,
         "final_eval": final,
     }
     (run_dir / "summary.json").write_text(json.dumps(summary, indent=2))
