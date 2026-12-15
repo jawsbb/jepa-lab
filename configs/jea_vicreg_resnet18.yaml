@@ -1,0 +1,31 @@
+# Reproduction of eb_jepa examples/image_jepa/cfgs/default.yaml (commit 966e61e)
+# JEA (no predictor): ResNet-18 + 3-layer MLP projector, VICReg, LARS, 300 epochs.
+exp_id: jea_vicreg_r18
+seed: 42
+
+# data (45k train / 5k val carved from the official train set; test only for final report)
+val_size: 5000
+split_seed: 0
+batch_size: 256
+num_workers: 8
+
+# model
+proj_hidden_dim: 2048
+proj_output_dim: 2048
+
+# loss
+loss: vicreg          # vicreg | sigreg
+std_coeff: 1.0
+cov_coeff: 80.0
+sigreg_lambda: 10.0   # used only when loss=sigreg
+
+# optim (LARS, per-epoch warmup + cosine)
+epochs: 300
+lr: 0.3
+weight_decay: 1.0e-4
+warmup_epochs: 10
+warmup_start_lr: 3.0e-5
+min_lr: 0.0
+
+# logging
+eval_every: 10
